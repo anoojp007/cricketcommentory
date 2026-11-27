@@ -1,0 +1,4 @@
+<resources>
+
+    <style name="Theme.Cricketcommentory" parent="Theme.MaterialComponents.Light" />
+</resources>
