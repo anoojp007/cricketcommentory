@@ -1,10 +1,11 @@
 package com.example.cricket_commentory.engine
 
 import android.content.Context
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import com.example.cricket_commentory.data.ShotRepository
-import com.example.cricket_commentory.data.ShotWithSimilarity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -19,6 +20,9 @@ class CommentaryEngine(
     private var isTtsReady = false
     private val recentCommentaries = mutableListOf<String>()
     private val maxHistorySize = 8
+
+    private var currentPitch: Float = 1.0f
+    private var currentSpeechRate: Float = 1.0f
 
     private val templateLibrary = mapOf(
         "Cover Drive" to listOf(
@@ -66,9 +70,45 @@ class CommentaryEngine(
                 Log.e("CommentaryEngine", "TTS Language not supported or missing data")
             } else {
                 isTtsReady = true
+                tts?.setPitch(currentPitch)
+                tts?.setSpeechRate(currentSpeechRate)
             }
         } else {
             Log.e("CommentaryEngine", "TTS Initialization failed")
+        }
+    }
+
+    fun setPitch(pitch: Float) {
+        currentPitch = pitch
+        tts?.setPitch(pitch)
+    }
+
+    fun setSpeechRate(rate: Float) {
+        currentSpeechRate = rate
+        tts?.setSpeechRate(rate)
+    }
+
+    fun playCustomSound(soundName: String) {
+        try {
+            when (soundName) {
+                "Crowd Cheer" -> {
+                    val toneGen = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
+                    toneGen.startTone(ToneGenerator.TONE_DTMF_1, 300)
+                }
+                "Bat Crack" -> {
+                    val toneGen = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
+                    toneGen.startTone(ToneGenerator.TONE_DTMF_5, 150)
+                }
+                "Airhorn" -> {
+                    val toneGen = ToneGenerator(AudioManager.STREAM_MUSIC, 100)
+                    toneGen.startTone(ToneGenerator.TONE_DTMF_9, 400)
+                }
+                else -> {
+                    // None
+                }
+            }
+        } catch (e: Exception) {
+            Log.e("CommentaryEngine", "Error playing custom sound", e)
         }
     }
 
@@ -77,7 +117,6 @@ class CommentaryEngine(
         runs: Int,
         embedding: FloatArray? = null
     ): String = withContext(Dispatchers.IO) {
-        // Few-shot retrieval from Room memory vector store if embedding is available
         var retrievedContext = ""
         if (embedding != null && repository != null && embedding.isNotEmpty()) {
             val similarShots = repository.findTopKSimilarShots(embedding, k = 2)
@@ -97,7 +136,6 @@ class CommentaryEngine(
             attempts++
         } while (recentCommentaries.contains(candidate) && attempts < 5)
 
-        // Append run info
         val runSuffix = when (runs) {
             4 -> " That's a cracking boundary!"
             6 -> " That's cleared the ropes for six!"
@@ -123,7 +161,10 @@ class CommentaryEngine(
         return@withContext fullCommentary
     }
 
-    fun speak(text: String, queueMode: Int = TextToSpeech.QUEUE_FLUSH) {
+    fun speak(text: String, customSound: String = "None", queueMode: Int = TextToSpeech.QUEUE_FLUSH) {
+        if (customSound != "None") {
+            playCustomSound(customSound)
+        }
         if (isTtsReady) {
             tts?.speak(text, queueMode, null, null)
         } else {

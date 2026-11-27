@@ -12,14 +12,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.example.cricket_commentory.data.ShotEntity
 import com.example.cricket_commentory.engine.CommentaryEngine
+import com.example.cricket_commentory.ui.components.WagonWheelView
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InteractiveModeScreen(
+    shots: List<ShotEntity>,
     onSaveShot: (shotType: String, runs: Int, angle: Float, commentary: String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    voicePitch: Float = 1.0f,
+    speechRate: Float = 1.0f,
+    customSound: String = "None"
 ) {
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
@@ -33,11 +39,22 @@ fun InteractiveModeScreen(
     val shotTypes = listOf("Cover Drive", "Straight Drive", "Pull Shot", "Cut Shot", "Sweep", "Defense")
     val runsOptions = listOf(0, 1, 2, 3, 4, 6)
 
+    LaunchedEffect(voicePitch, speechRate) {
+        commentaryEngine.setPitch(voicePitch)
+        commentaryEngine.setSpeechRate(speechRate)
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            commentaryEngine.shutdown()
+        }
+    }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("Interactive Mode - Record Shot") },
+                title = { Text("Interactive Mode - Wagon Wheel & Shots") },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -47,13 +64,15 @@ fun InteractiveModeScreen(
         floatingActionButton = {
             FloatingActionButton(
                 onClick = {
-                    val finalCommentary = if (commentaryText.isBlank()) {
-                        "Solid shot played down to the ground."
-                    } else {
-                        commentaryText
+                    coroutineScope.launch {
+                        val finalCommentary = if (commentaryText.isBlank()) {
+                            commentaryEngine.generateCommentary(selectedShotType, selectedRuns)
+                        } else {
+                            commentaryText
+                        }
+                        onSaveShot(selectedShotType, selectedRuns, directionAngle, finalCommentary)
+                        commentaryEngine.speak("Shot saved: $finalCommentary", customSound = customSound)
                     }
-                    onSaveShot(selectedShotType, selectedRuns, directionAngle, finalCommentary)
-                    commentaryEngine.speak("Shot saved: $finalCommentary")
                 }
             ) {
                 Icon(Icons.Rounded.Save, contentDescription = "Save Shot")
@@ -68,6 +87,29 @@ fun InteractiveModeScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
+            // Interactive Wagon Wheel Section
+            Text(text = "Interactive Wagon Wheel (Tap shot to inspect / set angle)", style = MaterialTheme.typography.titleMedium)
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(280.dp),
+                shape = MaterialTheme.shapes.large
+            ) {
+                WagonWheelView(
+                    shots = shots,
+                    modifier = Modifier.fillMaxSize(),
+                    onShotSelected = { tappedShot ->
+                        selectedShotType = tappedShot.shotType
+                        selectedRuns = tappedShot.runs
+                        directionAngle = tappedShot.directionAngle
+                        commentaryText = tappedShot.commentaryText
+                        coroutineScope.launch {
+                            commentaryEngine.speak("Selected ${tappedShot.shotType}, ${tappedShot.runs} runs.", customSound = customSound)
+                        }
+                    }
+                )
+            }
+
             // Shot Type Selection
             Text(text = "Select Shot Type", style = MaterialTheme.typography.titleMedium)
             ExperimentalFlowRow(
@@ -78,7 +120,13 @@ fun InteractiveModeScreen(
                 for (type in shotTypes) {
                     FilterChip(
                         selected = selectedShotType == type,
-                        onClick = { selectedShotType = type },
+                        onClick = {
+                            selectedShotType = type
+                            coroutineScope.launch {
+                                commentaryText = commentaryEngine.generateCommentary(selectedShotType, selectedRuns)
+                                commentaryEngine.speak(commentaryText, customSound = customSound)
+                            }
+                        },
                         label = { Text(type) }
                     )
                 }
@@ -93,14 +141,20 @@ fun InteractiveModeScreen(
                 for (runs in runsOptions) {
                     FilterChip(
                         selected = selectedRuns == runs,
-                        onClick = { selectedRuns = runs },
+                        onClick = {
+                            selectedRuns = runs
+                            coroutineScope.launch {
+                                commentaryText = commentaryEngine.generateCommentary(selectedShotType, selectedRuns)
+                                commentaryEngine.speak(commentaryText, customSound = customSound)
+                            }
+                        },
                         label = { Text("$runs") }
                     )
                 }
             }
 
             // Direction Angle Slider
-            Text(text = "Wagon Wheel Angle: ${directionAngle.toInt()}°", style = MaterialTheme.typography.titleMedium)
+            Text(text = "Wagon Wheel Direction Angle: ${directionAngle.toInt()}°", style = MaterialTheme.typography.titleMedium)
             Slider(
                 value = directionAngle,
                 onValueChange = { directionAngle = it },
@@ -108,8 +162,8 @@ fun InteractiveModeScreen(
                 steps = 35
             )
 
-            // Commentary Input & Auto-Generate
-            Text(text = "Commentary Text", style = MaterialTheme.typography.titleMedium)
+            // Commentary Input & Auto-Generate & Instant Speak Button
+            Text(text = "AI Commentary & Speech", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = commentaryText,
                 onValueChange = { commentaryText = it },
@@ -121,6 +175,7 @@ fun InteractiveModeScreen(
                         onClick = {
                             coroutineScope.launch {
                                 commentaryText = commentaryEngine.generateCommentary(selectedShotType, selectedRuns)
+                                commentaryEngine.speak(commentaryText, customSound = customSound)
                             }
                         }
                     ) {
@@ -128,6 +183,22 @@ fun InteractiveModeScreen(
                     }
                 }
             )
+
+            Button(
+                onClick = {
+                    coroutineScope.launch {
+                        val finalCommentary = if (commentaryText.isBlank()) {
+                            commentaryEngine.generateCommentary(selectedShotType, selectedRuns)
+                        } else {
+                            commentaryText
+                        }
+                        commentaryEngine.speak(finalCommentary, customSound = customSound)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Instantly Generate & Speak Commentary")
+            }
         }
     }
 }
@@ -153,6 +224,7 @@ private fun ExperimentalFlowRow(
 fun InteractiveModeScreenPreview() {
     MaterialTheme {
         InteractiveModeScreen(
+            shots = emptyList(),
             onSaveShot = { _, _, _, _ -> }
         )
     }
